@@ -1,3 +1,4 @@
+import argparse
 import csv
 import re
 import requests
@@ -7,6 +8,13 @@ BASE_URL = "https://en.wikipedia.org/wiki/"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CountryParserLab/1.0"
 }
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Парсер информации о странах с Wikipedia")
+    parser.add_argument("--input", default="countries.txt", help="Файл со списком стран")
+    parser.add_argument("--output", default="countries_data.csv", help="Выходной CSV-файл")
+    return parser.parse_args()
 
 
 def load_countries(filename):
@@ -141,7 +149,8 @@ def save_csv(rows, filename):
 
 
 def main():
-    countries = load_countries("countries.txt")
+    args = parse_args()
+    countries = load_countries(args.input)
     result = []
 
     for country in countries:
@@ -149,7 +158,7 @@ def main():
         city, area, population = parse_infobox(html)
         result.append([country, city, area, population])
 
-    save_csv(result, "countries_data.csv")
+    save_csv(result, args.output)
 
 
 if __name__ == "__main__":
