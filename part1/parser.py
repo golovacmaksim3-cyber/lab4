@@ -1,10 +1,13 @@
 import argparse
 import csv
+import os
 import re
+import time
 import requests
 from bs4 import BeautifulSoup
 
 BASE_URL = "https://en.wikipedia.org/wiki/"
+CACHE_DIR = "cache"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CountryParserLab/1.0"
 }
@@ -27,10 +30,34 @@ def load_countries(filename):
     return countries
 
 
+def get_cache_path(country):
+    safe_name = country.replace(" ", "_")
+    return os.path.join(CACHE_DIR, f"{safe_name}.html")
+
+
 def get_page_html(country):
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache_path = get_cache_path(country)
+
+    if os.path.exists(cache_path):
+        with open(cache_path, "r", encoding="utf-8") as f:
+            return f.read(), True
+
     url = BASE_URL + country.replace(" ", "_")
-    response = requests.get(url, headers=HEADERS, timeout=10)
-    return response.text
+    try:
+        response = requests.get(url, headers=HEADERS, timeout=10)
+    except requests.RequestException as err:
+        print(f"[Ошибка сети] {country}: {err}")
+        return None, False
+
+    if response.status_code != 200:
+        print(f"[Ошибка HTTP {response.status_code}] {country}: страница не загружена")
+        return None, False
+
+    with open(cache_path, "w", encoding="utf-8") as f:
+        f.write(response.text)
+
+    return response.text, False
 
 
 def extract_capital(td):
@@ -95,10 +122,11 @@ def clean_population(td):
     return str(int(digits))
 
 
-def parse_infobox(html):
+def parse_infobox(html, country):
     soup = BeautifulSoup(html, "html.parser")
     table = soup.find("table", class_="infobox")
     if not table:
+        print(f"[Предупреждение] {country}: не найден infobox")
         return "", "", ""
 
     city = ""
@@ -138,6 +166,9 @@ def parse_infobox(html):
         elif section == "population" and not population and "density" not in label:
             population = clean_population(td)
 
+    if not city or not area or not population:
+        print(f"[Предупреждение] {country}: часть данных не удалось извлечь")
+
     return city, area, population
 
 
@@ -150,15 +181,28 @@ def save_csv(rows, filename):
 
 def main():
     args = parse_args()
-    countries = load_countries(args.input)
-    result = []
 
-    for country in countries:
-        html = get_page_html(country)
-        city, area, population = parse_infobox(html)
-        result.append([country, city, area, population])
+    try:
+        countries = load_countries(args.input)
+    except OSError as err:
+        print(f"Не удалось открыть файл {args.input}: {err}")
+        return
+
+    result = []
+    for i, country in enumerate(countries):
+        html, from_cache = get_page_html(country)
+
+        if html is None:
+            result.append([country, "", "", ""])
+        else:
+            city, area, population = parse_infobox(html, country)
+            result.append([country, city, area, population])
+
+        if not from_cache and i < len(countries) - 1:
+            time.sleep(1)
 
     save_csv(result, args.output)
+    print(f"Готово, данные сохранены в {args.output}")
 
 
 if __name__ == "__main__":
